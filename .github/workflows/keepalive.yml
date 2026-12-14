@@ -1,0 +1,50 @@
+# Hält das kostenlose Supabase-Projekt wach (pausiert sonst nach 7 Tagen ohne Nutzung).
+# Läuft montags und donnerstags und lässt sich unter "Actions" auch von Hand starten.
+# Liest Project URL und Publishable key aus config.js und ruft die Funktion
+# keepalive() aus schema.sql auf. Schreibt außerdem ein Datum in .keepalive,
+# damit GitHub den Zeitplan nicht nach 60 Tagen ohne Aktivität abschaltet.
+name: Supabase wach halten
+
+on:
+  schedule:
+    - cron: '23 6 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Datenbank anpingen
+        run: |
+          URL=$(grep -oP "SUPABASE_URL\s*=\s*'\K[^']+" config.js || true)
+          KEY=$(grep -oP "SUPABASE_ANON_KEY\s*=\s*'\K[^']+" config.js || true)
+          URL=${URL%/}
+          if [ -z "$URL" ] || [ -z "$KEY" ] || [[ "$URL" == *DEIN-PROJEKT* ]] || [[ "$KEY" == *DEIN-ANON* ]]; then
+            echo "::error::config.js ist noch nicht ausgefüllt (Project URL und Publishable key eintragen)."
+            exit 1
+          fi
+          echo "URL: $URL"
+          echo "Schlüssel beginnt mit: ${KEY:0:15}…"
+          code=$(curl -s -o body.txt -w '%{http_code}' -X POST "$URL/rest/v1/rpc/keepalive" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}' || true)
+          echo "Antwort: $code"; head -c 300 body.txt 2>/dev/null || true; echo
+          case "$code" in
+            200) echo "Alles gut – Supabase ist wach." ;;
+            000) echo "::error::Keine Verbindung. Stimmt die URL in config.js (https://xxxx.supabase.co)?"; exit 1 ;;
+            401|403) echo "::error::Zugriff abgelehnt. Entweder ist der Schlüssel falsch (in config.js den Publishable key sb_publishable_… eintragen) oder schema.sql ist zu alt: die aktuelle schema.sql im SQL-Editor noch einmal ausführen."; exit 1 ;;
+            404) echo "::error::Funktion keepalive nicht gefunden. Die aktuelle schema.sql im SQL-Editor von Supabase noch einmal ausführen."; exit 1 ;;
+            5*) echo "::error::Supabase antwortet nicht (Projekt evtl. pausiert). Im Dashboard 'Restore project' klicken."; exit 1 ;;
+            *) echo "::error::Unerwartete Antwort $code"; exit 1 ;;
+          esac
+      - name: Repo aktiv halten
+        run: |
+          date -u +%Y-%m-%dT%H:%MZ > .keepalive
+          git config user.name "keepalive-bot"
+          git config user.email "keepalive@users.noreply.github.com"
+          git add .keepalive
+          git commit -m "keepalive" || exit 0
+          git push
