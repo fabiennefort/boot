@@ -1,6 +1,6 @@
 // Service Worker: App lädt schnell und startet auch bei schlechtem Netz.
 // Eigene Dateien: erst Netz (damit Updates sofort ankommen), sonst Cache.
-const CACHE = 'nevermind-v1';
+const CACHE = 'mein-boot-v2';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './logic.js', './icons.js', './config.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 

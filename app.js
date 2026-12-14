@@ -240,8 +240,8 @@ function renderAuth() {
   const login = S.authMode === 'login';
   $('#app').innerHTML = `<div class="auth">
     <img class="logo" src="icons/icon-192.png" alt="">
-    <h1>Nevermind</h1>
-    <p class="sub">Kosten, Kalender und Pflege für unser Boot</p>
+    <h1>Mein Boot</h1>
+    <p class="sub">Kosten, Kalender und Pflege für euer Boot</p>
     <div class="seg"><button data-m="login" class="${login ? 'on' : ''}">Anmelden</button><button data-m="signup" class="${login ? '' : 'on'}">Registrieren</button></div>
     <form id="auth">
       <label class="f"><span>E-Mail</span><input name="email" type="email" autocomplete="email" required></label>
@@ -273,8 +273,8 @@ const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').mat
 function renderOnboarding() {
   $('#app').innerHTML = `<div class="wiz welcome">
     <img class="logo" src="icons/icon-192.png" alt="">
-    <h1>Willkommen an Bord</h1>
-    <p class="sub">Eine App für eure Eignergemeinschaft: was das Boot kostet, wer wann draußen ist und was zu tun ist.</p>
+    <h1>Mein Boot</h1>
+    <p class="sub">Die App für eure Eignergemeinschaft: was das Boot kostet, wer wann draußen ist und was zu tun ist.</p>
     <ul class="feat">
       <li><span>${ic('wallet')}</span><div><b>Kosten pro Monat</b><br>tatsächliche Ausgaben, Durchschnitt über 12 oder 24 Monate</div></li>
       <li><span>${ic('calendar-days')}</span><div><b>Kalender</b><br>wer wann an Bord will, mit Feiertagen in BW und Basel</div></li>

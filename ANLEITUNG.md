@@ -1,4 +1,4 @@
-# Nevermind-App – Einrichtung (ca. 30 Minuten, einmalig, kostenlos)
+# Mein Boot – Einrichtung (ca. 30 Minuten, einmalig, kostenlos)
 
 Die Einrichtung macht **eine Person** für alle. Am bequemsten geht es am Computer im Browser, am iPhone geht es auch.
 Du brauchst zwei kostenlose Konten, die du von der Autokosten-App schon hast: **Supabase** für Datenbank und Dateien, **GitHub** für die Webadresse der App. Die Boots-App bekommt in beiden ein eigenes Projekt.
@@ -8,7 +8,7 @@ Du brauchst zwei kostenlose Konten, die du von der Autokosten-App schon hast: **
 ## 1. Supabase-Projekt anlegen
 
 1. Bei **supabase.com** anmelden → **New project**:
-   - Name: `nevermind`
+   - Name: `mein-boot`
    - Database Password: ein langes Passwort ausdenken und notieren. Die App braucht es nicht.
    - Region: **Central EU (Frankfurt)**
    - Plan: **Free**. Der kostenlose Tarif erlaubt zwei aktive Projekte, Autokosten und Boot passen also nebeneinander.
@@ -37,14 +37,14 @@ Du brauchst zwei kostenlose Konten, die du von der Autokosten-App schon hast: **
 ## 4. App ins Netz stellen (GitHub Pages)
 
 1. Bei **github.com** oben rechts **+ → New repository**
-   - Name: `nevermind`
+   - Name: `mein-boot`
    - **Public** (GitHub Pages ist nur für öffentliche Repos kostenlos. Dort liegt nur der App-Code, eure Daten liegen bei Supabase.)
    - „Create repository“
-2. Auf der leeren Repo-Seite: **„uploading an existing file“** → den **Inhalt** des entpackten Ordners `nevermind` hineinziehen (alle Dateien und den Ordner `icons`) → „Commit changes“. Den Ordner `test` braucht es nicht.
+2. Auf der leeren Repo-Seite: **„uploading an existing file“** → den **Inhalt** des entpackten App-Ordners hineinziehen (alle Dateien und den Ordner `icons`) → „Commit changes“. Den Ordner `test` braucht es nicht.
 3. **Die Wach-Halte-Automatik anlegen.** Den Ordner `.github` sieht man beim Hochladen oft nicht, weil er versteckt ist. Deshalb:
    **Add file → Create new file** → als Name `.github/workflows/keepalive.yml` eintippen (die Schrägstriche legen die Ordner an) → den Inhalt der Datei `keepalive.yml` hineinkopieren → „Commit changes“.
 4. **Settings → Pages** → Source: „Deploy from a branch“ → Branch: `main`, Ordner `/ (root)` → Save.
-   Nach etwa einer Minute steht oben die Adresse, z. B. `https://deinname.github.io/nevermind/`.
+   Nach etwa einer Minute steht oben die Adresse, z. B. `https://deinname.github.io/mein-boot/`.
 5. **Actions**-Reiter → falls gefragt, Workflows aktivieren → „Supabase wach halten“ → **Run workflow**. Ein grüner Haken heißt: alles funktioniert. Wird er rot, den Lauf öffnen: Die letzte Zeile im Schritt „Datenbank anpingen“ nennt die Ursache.
 
 ## 5. Aufs iPhone holen und das Boot anlegen
@@ -68,7 +68,7 @@ Du brauchst zwei kostenlose Konten, die du von der Autokosten-App schon hast: **
 
 ## 7. Abschließen (wichtig)
 
-Wenn alle vier registriert sind: In Supabase im Projekt `nevermind` unter **Authentication → Sign In / Providers** die Option **„Allow new users to sign up“ ausschalten**. Damit kann niemand Fremdes mehr ein Konto anlegen.
+Wenn alle vier registriert sind: In Supabase im Projekt `mein-boot` unter **Authentication → Sign In / Providers** die Option **„Allow new users to sign up“ ausschalten**. Damit kann niemand Fremdes mehr ein Konto anlegen.
 
 ---
 

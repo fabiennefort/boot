@@ -1,6 +1,6 @@
-# Nevermind-App – Funktionen
+# Mein Boot – Funktionen
 
-Web-App für die Eignergemeinschaft der Nevermind: vier Nutzer in zwei Parteien, auf dem iPhone-Home-Bildschirm, kostenlos mit Supabase und GitHub Pages.
+Web-App für eine Eignergemeinschaft: vier Nutzer in zwei Parteien, auf dem iPhone-Home-Bildschirm, kostenlos mit Supabase und GitHub Pages.
 
 ## Übersicht
 - Kosten im laufenden Monat und Durchschnitt pro Monat (letzte 12 Monate oder seit Kauf)

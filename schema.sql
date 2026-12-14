@@ -1,5 +1,5 @@
 -- =====================================================================
---  Boots-App (Nevermind) – Datenbank-Schema für Supabase
+--  Mein Boot – Datenbank-Schema für Supabase
 --  Komplett in den SQL-Editor von Supabase kopieren und "Run" drücken.
 --  Kann gefahrlos mehrfach ausgeführt werden (auch für Updates).
 -- =====================================================================
