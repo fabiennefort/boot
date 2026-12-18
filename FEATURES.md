@@ -1,20 +1,20 @@
 # Mein Boot – Funktionen
 
-Web-App für eine Eignergemeinschaft: vier Nutzer in zwei Parteien, auf dem iPhone-Home-Bildschirm, kostenlos mit Supabase und GitHub Pages.
+Web-App für eine Eignergemeinschaft mit beliebig vielen Parteien, auf dem iPhone-Home-Bildschirm, kostenlos mit Supabase und GitHub Pages.
 
 ## Übersicht
 - Kosten im laufenden Monat und Durchschnitt pro Monat (letzte 12 Monate oder seit Kauf)
 - Diese Woche: Status je Tag (Partei, gemeinsam, Absprache, frei) und Feiertage
-- Absprache nötig: die nächsten Tage, an denen beide Parteien an Bord möchten
+- Absprache nötig: die nächsten Tage, an denen mehrere Parteien an Bord möchten
 - Termine der nächsten zwei Monate mit Hinweis „Antworten“, fällige Fristen
 - Offene Mängel, zuletzt eingetragene Ausgaben
 
 ## Kalender
-- Monatsansicht mit Wischen oder Pfeilen; Tagesstatus nach Partei, „gemeinsam“, „!“ für Absprache, „frei“ wenn die andere Partei nicht kann
+- Monatsansicht mit Wischen oder Pfeilen; Tagesstatus nach Partei (Kürzel und eigene Farbe), „gemeinsam“, „!“ für Absprache, „frei“ wenn alle anderen Parteien nicht können
 - Liste aller Tage mit „Absprache nötig“ für die nächsten zwölf Monate
 - Tag antippen: wer was eingetragen hat (mit Notiz), Kommentare zur Absprache, eigener Eintrag mit Von–Bis
 - Tage über **+**: Schnellwahl (nächste zwei Wochenenden, nächstes langes Wochenende durch einen Feiertag) oder ersten und letzten Tag antippen; Vorschau, wo eine Absprache entsteht
-- Status: Fest, Vielleicht, Kann nicht, Offen; Option „Gemeinsam mit der anderen Partei“
+- Status: Fest, Vielleicht, Kann nicht, Offen; Option „Gemeinsam mit anderen Parteien“
 - Ein neuer Eintrag ersetzt nur den gewählten Zeitraum, der Rest eines längeren Eintrags bleibt
 - Feiertage Baden-Württemberg; Basel-Stadt mit Schweizer Flagge, wenn in BW kein Feiertag (1. August)
 
@@ -41,8 +41,8 @@ Web-App für eine Eignergemeinschaft: vier Nutzer in zwei Parteien, auf dem iPho
 ## Einstellungen
 - Steckbrief: Name, Kauf- oder Startdatum, Kaufpreis oder Schätzwert, Länge, Breite, Tiefgang, Gewicht
 - Verkauf mit Datum und Erlös, rücknehmbar
-- Parteien benennen; Name und Partei je Nutzer
-- Einladungscode: 24 Stunden gültig, nur einmal verwendbar, zurückziehbar
+- Beliebig viele Parteien: anlegen, umbenennen, Farbe wählen, leere Parteien löschen; Name und Partei wählt jede Person selbst
+- Einladungscode: 24 Stunden gültig, nur einmal verwendbar, zurückziehbar; beim Beitreten bestehende Partei wählen oder neue anlegen
 - Farbwelten Salbei, Klar, Graphit; Dunkelmodus
 - Datensicherung: ZIP mit Daten, Ausgaben-Tabelle, Belegen und Mängel-Fotos; CSV; JSON
 - Mehrere Boote, Boot verlassen, Boot löschen (nur wer es angelegt hat)

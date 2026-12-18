@@ -52,23 +52,23 @@ Du brauchst zwei kostenlose Konten, die du von der Autokosten-App schon hast: **
 1. Die Adresse in **Safari** öffnen. Es muss Safari sein, nicht Chrome.
 2. **Teilen-Symbol** → **„Zum Home-Bildschirm“** → Hinzufügen.
 3. Die App **über das neue Symbol** öffnen → **Registrieren** → **„Boot anlegen“**. Der Assistent hat drei Schritte:
-   - **Das Boot:** Name, Kauf- oder Startdatum, Kaufpreis oder Schätzwert, Maße (optional), die Namen der beiden Parteien, dein Name und deine Partei.
+   - **Das Boot:** Name, Kauf- oder Startdatum, Kaufpreis oder Schätzwert, Maße (optional), die Parteien, dein Name und deine Partei. Eine Partei sind alle, die zusammen an Bord gehen, z. B. eine Familie. Es können beliebig viele sein; weitere legt ihr später jederzeit an.
      Gibt es das Boot schon länger in der Gemeinschaft, nehmt als Startdatum den Tag, ab dem ihr Kosten erfasst. Der Kaufpreis fließt nicht in die Durchschnitte ein.
    - **Feste Jahreskosten:** Versicherung, Liegeplatz Sommer und Winterlager mit Betrag und Zahltermin. Lässt sich überspringen.
    - **Die anderen einladen:** siehe Schritt 6.
 
    Hinweis: Die App auf dem Home-Bildschirm hat ihren eigenen Speicher. Melde dich also direkt dort an, nicht vorher in Safari.
 
-## 6. Die anderen drei dazuholen
+## 6. Die anderen dazuholen
 
 1. Im letzten Schritt des Assistenten oder später unter **Einstellungen → Nutzer und Parteien** auf **„Einladungscode erzeugen“** tippen und mit **„Code teilen“** verschicken.
    **Jede Person braucht einen eigenen Code:** Er ist 24 Stunden gültig und funktioniert nur einmal. Mit „Zurückziehen“ machst du ihn sofort ungültig.
-2. Die eingeladene Person macht Schritt 5 (Punkte 1 bis 3) auf ihrem iPhone, registriert sich und tippt auf **„Mit Einladungscode beitreten“**. Sie sieht den Namen des Boots, gibt ihren Namen ein und wählt ihre Partei.
-3. Unter **Einstellungen → Nutzer und Parteien** steht, wer zu welcher Partei gehört. Name und Partei kann jede Person dort für sich ändern.
+2. Die eingeladene Person macht Schritt 5 (Punkte 1 bis 3) auf ihrem iPhone, registriert sich und tippt auf **„Mit Einladungscode beitreten“**. Sie sieht den Namen des Boots, gibt ihren Namen ein und wählt ihre Partei oder legt mit „Neue Partei“ eine eigene an.
+3. Unter **Einstellungen → Nutzer und Parteien** steht, wer zu welcher Partei gehört. Name und Partei kann jede Person dort für sich ändern. Mit **„Partei anlegen“** kommt eine weitere Partei dazu; eine Partei ohne Mitglieder lässt sich dort auch löschen.
 
 ## 7. Abschließen (wichtig)
 
-Wenn alle vier registriert sind: In Supabase im Projekt `mein-boot` unter **Authentication → Sign In / Providers** die Option **„Allow new users to sign up“ ausschalten**. Damit kann niemand Fremdes mehr ein Konto anlegen.
+Wenn alle registriert sind: In Supabase im Projekt `mein-boot` unter **Authentication → Sign In / Providers** die Option **„Allow new users to sign up“ ausschalten**. Damit kann niemand Fremdes mehr ein Konto anlegen.
 
 ---
 
@@ -82,7 +82,7 @@ Wenn alle vier registriert sind: In Supabase im Projekt `mein-boot` unter **Auth
   - **Pflege:** Mängelliste und Fristen.
   - **Einstellungen (Zahnrad):** Steckbrief, Kauf und Verkauf, Nutzer und Parteien, Kategorien, Darstellung, Datensicherung.
 - **Tage eintragen:** Einen einzelnen Tag im Kalender antippen, mehrere Tage über **+ → Tage** (ersten und letzten Tag antippen oder Schnellwahl nutzen). Fest, Vielleicht oder Kann nicht; „Offen“ löscht deinen Eintrag für den gewählten Zeitraum. Schon beim Eintragen zeigt die App, an welchen Tagen die andere Partei auch etwas eingetragen hat.
-- **Wann steht „Absprache nötig“?** Wenn beide Parteien an einem Tag Fest oder Vielleicht eingetragen haben. Nutzer derselben Partei sind gemeinsam an Bord und lösen keine Absprache aus. Hat eine Partei alle ihre Wünsche als „gemeinsam mit der anderen Partei“ markiert, zeigt der Kalender „gemeinsam“. Haben alle einer Partei „Kann nicht“ eingetragen, steht bei der anderen Partei „frei“. Es ist immer nur ein Hinweis, nichts wird gesperrt. Pro Tag gibt es Kommentare für die Absprache.
+- **Wann steht „Absprache nötig“?** Wenn mindestens zwei Parteien an einem Tag Fest oder Vielleicht eingetragen haben. Nutzer derselben Partei sind gemeinsam an Bord und lösen keine Absprache aus. Haben alle beteiligten Parteien bis auf höchstens eine „Gemeinsam mit anderen Parteien“ angehakt, zeigt der Kalender „gemeinsam“. Können alle anderen Parteien an einem Tag nicht (alle ihre Mitglieder haben „Kann nicht“ eingetragen), steht bei euch „frei“. Es ist immer nur ein Hinweis, nichts wird gesperrt. Pro Tag gibt es Kommentare für die Absprache.
 - **Feiertage:** Baden-Württemberg schlicht mit Namen; Basler Feiertage mit Schweizer Flagge nur, wenn sie in BW keiner sind (praktisch nur der 1. August). Die App berechnet sie selbst, auch Ostern und Pfingsten.
 - **Termine** (Kranen, Transport, Werft, Arbeitseinsatz) sperren keine Tage. Jede Person sagt zu, vielleicht oder ab. Mit **„In den Kalender“** landet der Termin mit Erinnerung am Vortag im iPhone-Kalender.
 - **Kosten:** Jede Ausgabe zählt im Kalendermonat, in dem sie anfällt, auch Jahresbeiträge. Der Durchschnitt pro Monat lässt sich über 12, 24 … Monate oder seit Kauf anzeigen. Posten mit festem Preis (Versicherung, Liegeplatz, Winterlager) einmal unter **Kosten → Regelmäßig** anlegen; ändert sich der Preis: Eintrag antippen → **„Betrag ändert sich ab …“**.

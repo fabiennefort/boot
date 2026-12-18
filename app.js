@@ -72,7 +72,7 @@ const configured = !SUPABASE_URL.includes('DEIN-PROJEKT') && !SUPABASE_ANON_KEY.
 const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
 const BUCKET = 'files';
 
-const EMPTY = () => ({ members: [], categories: [], expenses: [], contracts: [], bookings: [], comments: [], events: [], responses: [], deadlines: [], defects: [], dphotos: [] });
+const EMPTY = () => ({ parties: [], members: [], categories: [], expenses: [], contracts: [], bookings: [], comments: [], events: [], responses: [], deadlines: [], defects: [], dphotos: [] });
 const S = {
   session: null,
   boats: [],
@@ -92,13 +92,31 @@ const myId = () => S.session?.user?.id;
 const me = () => S.d.members.find((m) => m.user_id === myId());
 const member = (uid) => S.d.members.find((m) => m.user_id === uid);
 const who = (uid) => { const m = member(uid); return m ? (m.display_name || m.email?.split('@')[0] || 'Unbekannt') : 'ehemaliges Mitglied'; };
-const partyName = (p) => (p === 'B' ? boat()?.party_b : boat()?.party_a) || `Partei ${p}`;
-function partyShort(p) {
-  const a = (boat()?.party_a || '').trim(), b = (boat()?.party_b || '').trim();
-  const ia = a.replace(/^(Partei|Familie|Fam\.)\s+/i, '')[0]?.toUpperCase(), ib = b.replace(/^(Partei|Familie|Fam\.)\s+/i, '')[0]?.toUpperCase();
-  if (ia && ib && ia !== ib) return p === 'B' ? ib : ia;
-  return p;
+const PARTY_COLORS = 6;
+const parties = () => S.d.parties;
+const partyById = (id) => S.d.parties.find((p) => p.id === id);
+const partyName = (id) => partyById(id)?.name || 'Ohne Partei';
+const partyCls = (id) => `p${(partyById(id)?.color ?? 0) % PARTY_COLORS}`;
+const myParty = () => me()?.party;
+/** Kurzzeichen für den Kalender: Anfangsbuchstabe, bei Doppelungen zwei Buchstaben, sonst Nummer. */
+function partyShort(id) {
+  const list = parties();
+  const base = (p) => p.name.trim().replace(/^(Partei|Familie|Fam\.|Team)\s+/i, '') || p.name.trim() || '?';
+  for (const len of [1, 2]) {
+    const keys = list.map((p) => base(p).slice(0, len).toUpperCase());
+    if (new Set(keys).size === keys.length) { const i = list.findIndex((p) => p.id === id); return i < 0 ? '?' : (len === 1 ? keys[i] : keys[i][0] + keys[i][1].toLowerCase()); }
+  }
+  return String(list.findIndex((p) => p.id === id) + 1);
 }
+const membersOf = (id) => S.d.members.filter((m) => m.party === id);
+/** Mitglieder nach Parteien sortiert (für Listen) */
+const membersByParty = () => [...parties().flatMap((p) => membersOf(p.id)), ...S.d.members.filter((m) => !partyById(m.party))];
+function nextPartyColor() {
+  const used = parties().map((p) => p.color % PARTY_COLORS);
+  for (let c = 0; c < PARTY_COLORS; c++) if (!used.includes(c)) return c;
+  return parties().length % PARTY_COLORS;
+}
+const wishParties = (entries, exclude) => [...new Set([...entries.values()].filter((b) => b.status === 'fest' || b.status === 'vielleicht').map((b) => member(b.user_id)?.party).filter((x) => x && x !== exclude))];
 const catById = (id) => S.d.categories.find((c) => c.id === id);
 const activeCats = () => S.d.categories.filter((c) => !c.archived).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 
@@ -117,13 +135,15 @@ async function loadBoatData() {
   if (!S.boatId) { S.d = EMPTY(); return; }
   const id = S.boatId;
   const t = (name, order = 'created_at', asc = true) => q(sb.from(name).select('*').eq('boat_id', id).order(order, { ascending: asc }));
-  const [members, categories, expenses, contracts, bookings, comments, events, responses, deadlines, defects, dphotos] = await Promise.all([
+  const [parties, members0, categories, expenses, contracts, bookings, comments, events, responses, deadlines, defects, dphotos] = await Promise.all([
+    q(sb.from('parties').select('*').eq('boat_id', id).order('sort').order('created_at')),
     t('boat_members', 'joined_at'), t('categories', 'sort'),
     q(sb.from('expenses').select('*').eq('boat_id', id).order('date', { ascending: false }).order('created_at', { ascending: false })),
     t('contracts', 'start_date'), t('bookings', 'date_from'), t('day_comments'), t('events', 'date'), t('event_responses', 'updated_at'),
     t('deadlines', 'due_date'), t('defects', 'created_at', false), t('defect_photos'),
   ]);
-  S.d = { members, categories, expenses, contracts, bookings, comments, events, responses, deadlines, defects, dphotos };
+  const members = members0.map((m) => ({ ...m, party: m.party_id })); // party = ID der Partei
+  S.d = { parties, members, categories, expenses, contracts, bookings, comments, events, responses, deadlines, defects, dphotos };
 }
 async function refresh() {
   try { await loadBoats(); await loadBoatData(); render(); } catch (e) { fail(e); }
@@ -301,7 +321,7 @@ function renderWizard() {
       <h1>Das Boot</h1>
       <p class="sub">Die Eckdaten lassen sich später unter Einstellungen ändern.</p>
       <form id="wb">
-        <label class="f"><span>Name des Boots</span><input name="name" placeholder="z. B. Nevermind" required></label>
+        <label class="f"><span>Name des Boots</span><input name="name" placeholder="z. B. Seeschwalbe" required></label>
         <div class="grid2">
           <label class="f"><span>Kauf- oder Startdatum</span><input name="date" type="date" value="${today()}" required></label>
           <label class="f"><span>Kaufpreis oder Schätzwert (€)</span><input name="price" inputmode="decimal" placeholder="optional"></label>
@@ -315,30 +335,41 @@ function renderWizard() {
           <label class="f"><span>Tiefgang (m)</span><input name="dra" inputmode="decimal" placeholder="optional"></label>
           <label class="f"><span>Gewicht (kg)</span><input name="wei" inputmode="decimal" placeholder="optional"></label>
         </div>
-        <h4 style="margin:18px 2px 8px">Die beiden Parteien</h4>
-        <div class="grid2">
-          <label class="f"><span>Partei A</span><input name="pa" placeholder="z. B. Familie Berg"></label>
-          <label class="f"><span>Partei B</span><input name="pb" placeholder="z. B. Familie Kern"></label>
-        </div>
+        <h4 style="margin:18px 2px 4px">Parteien</h4>
+        <p class="small muted" style="margin:0 2px 10px">Eine Partei sind alle, die zusammen an Bord gehen, z. B. eine Familie. Im Kalender gibt es nur zwischen verschiedenen Parteien Absprachen. Weitere Parteien lassen sich jederzeit ergänzen.</p>
+        <div id="plist"></div>
+        <button type="button" class="btn secondary small" id="addp" style="margin:-4px 0 14px">${ic('plus')}Weitere Partei</button>
         <h4 style="margin:10px 2px 8px">Du</h4>
         <label class="f"><span>Dein Name in der App</span><input name="me" placeholder="z. B. Fabienne" required></label>
-        <div class="f"><span class="flabel">Du gehörst zu</span>${segHtml('party', [['A', 'Partei A'], ['B', 'Partei B']], 'A')}</div>
+        <div class="f"><span class="flabel">Du gehörst zu</span><div class="chips wrapchips" id="mypick"></div></div>
         <div class="btns"><button class="btn" type="submit">Weiter</button><button type="button" class="btn danger" id="cancel">Abbrechen</button></div>
       </form></div>`;
     const form = $('#wb');
-    let party = 'A';
-    const relabel = () => { $$('[data-party]', form).forEach((b) => { b.textContent = (b.dataset.party === 'A' ? form.pa.value : form.pb.value).trim() || `Partei ${b.dataset.party}`; }); };
-    bindSeg(form, 'party', (p) => { party = p; $$('[data-party]', form).forEach((b) => b.classList.toggle('on', b.dataset.party === p)); });
-    form.pa.oninput = form.pb.oninput = relabel;
+    const P = { names: ['', ''], mine: 0 };
+    const ph = ['z. B. Familie Berg', 'z. B. Familie Kern', 'z. B. Familie Weber', 'z. B. Freunde'];
+    const drawPick = () => {
+      $('#mypick').innerHTML = P.names.map((n, i) => `<button type="button" class="chip ${P.mine === i ? 'on' : ''}" data-mine="${i}">${esc(n.trim() || `Partei ${i + 1}`)}</button>`).join('');
+      $$('[data-mine]', form).forEach((x) => (x.onclick = () => { P.mine = Number(x.dataset.mine); drawPick(); }));
+    };
+    const drawList = () => {
+      $('#plist').innerHTML = P.names.map((n, i) => `<div class="prow"><input data-pi="${i}" value="${esc(n)}" placeholder="${ph[i] || 'Name der Partei'}" aria-label="Partei ${i + 1}">${P.names.length > 1 ? `<button type="button" class="pdel" data-pdel="${i}" aria-label="Partei entfernen">${ic('x')}</button>` : ''}</div>`).join('');
+      $$('[data-pi]', form).forEach((x) => (x.oninput = () => { P.names[Number(x.dataset.pi)] = x.value; drawPick(); }));
+      $$('[data-pdel]', form).forEach((x) => (x.onclick = () => { const i = Number(x.dataset.pdel); P.mine = P.mine === i ? 0 : P.mine > i ? P.mine - 1 : P.mine; P.names.splice(i, 1); drawList(); }));
+      drawPick();
+    };
+    $('#addp').onclick = () => { P.names.push(''); drawList(); $(`[data-pi="${P.names.length - 1}"]`, form).focus(); };
+    drawList();
     $('#cancel').onclick = () => { S.wiz = null; render(); };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       const nums = ['price', 'len', 'wid', 'dra', 'wei'].map((k) => parseNum(form[k].value));
       if (nums.some((x) => Number.isNaN(x) || (x !== null && x < 0))) return toast('Bitte die Zahlen prüfen');
+      const names = P.names.map((n, i) => n.trim() || `Partei ${i + 1}`);
+      if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return toast('Zwei Parteien heißen gleich');
       busy(form, true);
       try {
         const id = await q(sb.rpc('create_boat', { p_name: form.name.value.trim(), p_purchase_date: form.date.value, p_purchase_price: nums[0] ?? 0,
-          p_party_a: form.pa.value.trim(), p_party_b: form.pb.value.trim(), p_my_name: form.me.value.trim(), p_my_party: party }));
+          p_parties: names, p_my_name: form.me.value.trim(), p_my_party: P.mine }));
         if (nums.slice(1).some((x) => x !== null)) await q(sb.from('boats').update({ length_m: nums[1], width_m: nums[2], draft_m: nums[3], weight_kg: nums[4] }).eq('id', id));
         S.boatId = id; localStorage.setItem('boatId', id);
         S.wiz = { step: 'regular' };
@@ -380,7 +411,7 @@ function renderWizard() {
   const b = boat();
   $('#app').innerHTML = `<div class="wiz">${top}
     <h1>Die anderen einladen</h1>
-    <p class="sub">Jede Person bekommt einen eigenen Code und wählt beim Beitreten ihre Partei.</p>
+    <p class="sub">Jede Person bekommt einen eigenen Code und wählt beim Beitreten ihre Partei oder legt eine neue an.</p>
     <div class="card wizcard"><div class="wizlabel">${ic('users')} Einladungscode</div><div id="inv">${inviteBox(b)}</div></div>
     <p class="small muted" style="margin:0 4px 12px">Einen weiteren Code erzeugst du jederzeit unter Einstellungen → Nutzer und Parteien.</p>
     ${isStandalone() ? '' : `<div class="card wizcard"><div class="wizlabel">${ic('smartphone')} Als App auf den Home-Bildschirm</div><div class="small">In Safari auf <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b>.</div></div>`}
@@ -410,14 +441,21 @@ function openJoin() {
           form.code.readOnly = true;
           $('#joinmore', b).innerHTML = `<p style="margin:0 2px 14px">Du trittst <b>„${esc(info.name)}“</b> bei.</p>
             <label class="f"><span>Dein Name in der App</span><input name="me" placeholder="z. B. Jonas" required></label>
-            <div class="f"><span class="flabel">Du gehörst zu</span>${segHtml('party', [['A', esc(info.party_a)], ['B', esc(info.party_b)]], null)}</div>`;
-          bindSeg(b, 'party', (p) => { party = p; $$('[data-party]', b).forEach((x) => x.classList.toggle('on', x.dataset.party === p)); });
+            <div class="f"><span class="flabel">Du gehörst zu</span><div class="chips wrapchips">${(info.parties || []).map((p) => `<button type="button" class="chip" data-jp="${p.id}">${esc(p.name)}</button>`).join('')}<button type="button" class="chip" data-jp="new">${ic('plus')}Neue Partei</button></div></div>
+            <label class="f" id="newp" hidden><span>Name der neuen Partei</span><input name="newparty" placeholder="z. B. Familie Weber"></label>`;
+          $$('[data-jp]', b).forEach((x) => (x.onclick = () => {
+            party = x.dataset.jp;
+            $$('[data-jp]', b).forEach((y) => y.classList.toggle('on', y === x));
+            $('#newp', b).hidden = party !== 'new';
+            if (party === 'new') form.newparty.focus();
+          }));
           $('button[type=submit]', form).textContent = 'Beitreten';
           form.me.focus();
           return;
         }
         if (!party) throw ue('Bitte deine Partei wählen.');
-        const id = await q(sb.rpc('join_boat', { p_code: form.code.value, p_name: form.me.value.trim(), p_party: party }));
+        if (party === 'new' && !form.newparty.value.trim()) throw ue('Bitte einen Namen für die neue Partei eingeben.');
+        const id = await q(sb.rpc('join_boat', { p_code: form.code.value, p_name: form.me.value.trim(), p_party: party === 'new' ? null : party, p_new_party: party === 'new' ? form.newparty.value.trim() : null }));
         S.boatId = id; localStorage.setItem('boatId', id); S.tab = 'home'; S.page = null; S.wiz = null;
         closeSheet(); await refresh();
         toast(`Willkommen an Bord der „${info.name}“`, 3000);
@@ -517,29 +555,24 @@ const stats = (period = S.period) => costStats({ boat: boat(), categories: S.d.c
 //  Kalender-Bausteine
 // ---------------------------------------------------------------------------
 function tagFor(st) {
-  const a = partyShort('A'), b = partyShort('B'), mine = me()?.party;
   switch (st.state) {
-    case 'A': return `<span class="stt A">${a}</span>`;
-    case 'B': return `<span class="stt B">${b}</span>`;
-    case 'both': return `<span class="stt both">${a}+${b}</span>`;
+    case 'party': return `<span class="stt ${partyCls(st.party)}">${esc(partyShort(st.party))}</span>`;
+    case 'shared': return `<span class="stt both">${st.parties.length <= 3 ? st.parties.map((p) => esc(partyShort(p))).join('+') : `${st.parties.length} P`}</span>`;
     case 'conflict': return '<span class="stt conflict">!</span>';
-    case 'freeA': case 'freeB': return st.state === `free${mine}` ? '<span class="stt free">frei</span>' : '';
+    case 'free': return st.party === myParty() ? '<span class="stt free">frei</span>' : '';
     default: return '';
   }
 }
-const STATE_TEXT = {
-  open: ['Noch offen', 'Niemand hat sich eingetragen.'],
-  A: ['Belegt', ''], B: ['Belegt', ''],
-  both: ['Gemeinsam', 'Beide Parteien sind an Bord und haben das abgesprochen.'],
-  conflict: ['Absprache nötig', 'Beide Parteien möchten an Bord.'],
-  freeA: ['Frei', ''], freeB: ['Frei', ''],
-  none: ['Niemand an Bord', 'Beide Parteien können nicht.'],
-};
 function stateLine(st) {
-  if (st.state === 'A' || st.state === 'B') return [`Belegt von ${partyName(st.state)}`, ''];
-  if (st.state === 'freeA' || st.state === 'freeB') { const p = st.state.slice(-1); return [`Frei für ${partyName(p)}`, `${partyName(p === 'A' ? 'B' : 'A')} kann nicht.`]; }
-  const [t, d] = STATE_TEXT[st.state];
-  return [t, st.state === 'conflict' && st.soft ? `${d} Mindestens eine Seite hat nur „Vielleicht“ eingetragen.` : d];
+  const names = (ids) => ids.map(partyName).join(', ').replace(/, ([^,]*)$/, ' und $1');
+  switch (st.state) {
+    case 'party': return [`Belegt von ${partyName(st.party)}`, ''];
+    case 'free': return [`Frei für ${partyName(st.party)}`, parties().length > 2 ? 'Alle anderen Parteien können nicht.' : `${partyName(parties().find((p) => p.id !== st.party)?.id)} kann nicht.`];
+    case 'shared': return ['Gemeinsam', `${names(st.parties)} sind zusammen an Bord und haben das abgesprochen.`];
+    case 'conflict': return ['Absprache nötig', `${names(st.parties)} möchten an Bord.${st.soft ? ' Mindestens eine Seite hat nur „Vielleicht“ eingetragen.' : ''}`];
+    case 'none': return ['Niemand an Bord', 'Alle Parteien können nicht.'];
+    default: return ['Noch offen', 'Niemand hat sich eingetragen.'];
+  }
 }
 const STATUS_LABEL = { fest: 'Fest', vielleicht: 'Vielleicht', kann_nicht: 'Kann nicht', offen: 'Offen' };
 const holName = (iso) => { const h = holidayOn(iso); return h ? `${h.ch ? CH_FLAG + ' ' : ''}${esc(h.name)}` : ''; };
@@ -577,7 +610,7 @@ function viewHome(v) {
   const avgLabel = st.monthsOwned >= 12 ? 'letzte 12 Monate' : `seit Kauf (${st.monthsOwned} ${st.monthsOwned === 1 ? 'Monat' : 'Monate'})`;
   const cflRow = (c) => {
     const d0 = c.days[0];
-    const txt = ['A', 'B'].map((p) => {
+    const txt = d0.parties.map((p) => {
       const ss = [...d0.entries.values()].filter((b) => member(b.user_id)?.party === p && (b.status === 'fest' || b.status === 'vielleicht')).map((b) => STATUS_LABEL[b.status]);
       return `${partyName(p)}: ${ss.includes('Fest') ? 'Fest' : 'Vielleicht'}`;
     }).join(' · ');
@@ -631,7 +664,6 @@ function viewCalendar(v) {
   const evMonth = S.d.events.filter((e) => e.date.slice(0, 7) === S.calMonth);
   const evDays = new Map(evMonth.map((e) => [e.date, e]));
   const hol = [...holidays(y).entries()].filter(([d]) => d.slice(0, 7) === S.calMonth).sort();
-  const a = partyShort('A'), b = partyShort('B');
   s.innerHTML = `
     <div class="mnav"><button id="prev" aria-label="Vormonat">${ic('chevron-left')}</button><span class="m">${MONTHS[m - 1]} ${y}</span><button id="next" aria-label="Nächster Monat">${ic('chevron-right')}</button></div>
     <div class="cal">${WD.map((w) => `<div class="wdh">${w}</div>`).join('')}${'<div></div>'.repeat(lead)}${days.map((d) => {
@@ -640,8 +672,8 @@ function viewCalendar(v) {
         <span class="top"><span class="n">${parseDate(d.iso).getDate()}</span>${e ? `<span class="evi">${ic(evIcon(e))}</span>` : h?.ch ? CH_FLAG : ''}</span><span class="ul"></span>${tagFor(d) || '<span></span>'}</button>`;
     }).join('')}</div>
     <div class="legend2">
-      <span><span class="stt A">${a}</span>${esc(partyName('A'))}</span><span><span class="stt B">${b}</span>${esc(partyName('B'))}</span>
-      <span><span class="stt both">${a}+${b}</span>gemeinsam</span><span><span class="stt conflict">!</span>Absprache</span><span><span class="stt free">frei</span>frei für euch</span>
+      ${parties().map((p) => `<span><span class="stt ${partyCls(p.id)}">${esc(partyShort(p.id))}</span>${esc(p.name)}</span>`).join('')}
+      <span><span class="stt both">+</span>gemeinsam</span><span><span class="stt conflict">!</span>Absprache</span><span><span class="stt free">frei</span>frei für euch</span>
     </div>
     ${hol.length ? `<section><h2>Feiertage im ${MONTHS[m - 1]}</h2><div class="card holist">${hol.map(([d, h]) => `${parseDate(d).getDate()}. ${MONTHS[m - 1]} · ${h.ch ? CH_FLAG + ' ' : ''}${esc(h.name)}`).join('<br>')}</div></section>` : ''}
     <section>${sectionHead(`Termine im ${MONTHS[m - 1]}`, '<button class="linklike" id="addev">+ Termin</button>')}
@@ -656,7 +688,7 @@ function viewCalendar(v) {
   s.addEventListener('touchend', (ev) => { if (x0 === null) return; const dx = ev.changedTouches[0].clientX - x0; if (Math.abs(dx) > 70) shift(dx < 0 ? 1 : -1); x0 = null; });
 }
 function calTalk(s, ranges) {
-  s.innerHTML = ranges.length ? `<p class="small muted" style="margin:0 4px 10px">An diesen Tagen möchten beide Parteien an Bord. Das ist nur ein Hinweis: sprecht euch ab, zum Beispiel über die Kommentare am Tag.</p>
+  s.innerHTML = ranges.length ? `<p class="small muted" style="margin:0 4px 10px">An diesen Tagen möchten mehrere Parteien an Bord. Das ist nur ein Hinweis: sprecht euch ab, zum Beispiel über die Kommentare am Tag.</p>
     <div class="list">${ranges.map((c) => {
       const label = c.from === c.to ? dLong(c.from) : `${dShort(c.from)} bis ${dShort(c.to)}`;
       const names = [...c.days[0].entries.values()].filter((b) => b.status === 'fest' || b.status === 'vielleicht').map((b) => `${who(b.user_id)} (${STATUS_LABEL[b.status]})`).join(', ');
@@ -673,17 +705,17 @@ function openDay(iso) {
   const mine = st.entries.get(myId());
   const comments = S.d.comments.filter((c) => c.date === iso);
   const evs = S.d.events.filter((e) => e.date === iso);
-  const byParty = ['A', 'B'].flatMap((p) => S.d.members.filter((m) => m.party === p));
+  const byParty = membersByParty();
   const kind = { fest: 'ok', vielleicht: 'warn', kann_nicht: 'grey' };
   openSheet(dLong(iso), `
     ${h ? `<div style="margin-bottom:12px"><span class="chip">${h.ch ? CH_FLAG : ic('calendar')}${esc(h.name)}</span></div>` : ''}
-    <div class="banner ${st.state === 'conflict' ? 'warn' : ''}">${ic(st.state === 'conflict' ? 'message-circle' : st.state === 'both' ? 'users' : 'sailboat')}<div><div class="t">${esc(t1)}</div>${t2 ? `<div class="d">${esc(t2)}</div>` : ''}</div></div>
+    <div class="banner ${st.state === 'conflict' ? 'warn' : ''}">${ic(st.state === 'conflict' ? 'message-circle' : st.state === 'shared' ? 'users' : 'sailboat')}<div><div class="t">${esc(t1)}</div>${t2 ? `<div class="d">${esc(t2)}</div>` : ''}</div></div>
     ${evs.length ? `<div class="list" style="margin-bottom:14px">${evs.map(evRow).join('')}</div>` : ''}
     <h4 class="flabel" style="margin:4px 2px 8px">Eingetragen</h4>
     <div class="list">${byParty.map((m) => {
       const e = st.entries.get(m.user_id);
       const label = e ? STATUS_LABEL[e.status] + (e.together && e.status !== 'kann_nicht' ? ', gemeinsam' : '') : 'Offen';
-      return `<div class="row"><div class="ic ${m.party}">${partyShort(m.party)}</div><div class="main"><div class="t">${esc(who(m.user_id))}${m.user_id === myId() ? ' <span class="small muted">(du)</span>' : ''}</div><div class="d wrap">${esc(partyName(m.party))}${e?.note ? ` · ${esc(e.note)}` : ''}</div></div><span class="pill ${e ? kind[e.status] : 'grey'}">${label}</span></div>`;
+      return `<div class="row"><div class="ic ${partyCls(m.party)}">${esc(partyShort(m.party))}</div><div class="main"><div class="t">${esc(who(m.user_id))}${m.user_id === myId() ? ' <span class="small muted">(du)</span>' : ''}</div><div class="d wrap">${esc(partyName(m.party))}${e?.note ? ` · ${esc(e.note)}` : ''}</div></div><span class="pill ${e ? kind[e.status] : 'grey'}">${label}</span></div>`;
     }).join('')}</div>
     <h4 class="flabel" style="margin:18px 2px 8px">Kommentare zur Absprache</h4>
     <div class="list">${comments.map((c) => `<div class="comment"><div class="who">${esc(who(c.user_id))} · ${new Date(c.created_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${c.user_id === myId() ? ` · <button class="linklike small" data-delc="${c.id}">löschen</button>` : ''}</div>${esc(c.text)}</div>`).join('')}
@@ -692,7 +724,7 @@ function openDay(iso) {
     ${mine && mine.date_from !== mine.date_to ? `<p class="small muted" style="margin:-2px 2px 10px">Bisher: ${STATUS_LABEL[mine.status]} vom ${dDate(mine.date_from)} bis ${dDate(mine.date_to)}. Was du hier speicherst, gilt nur für den gewählten Zeitraum.</p>` : ''}
     <form id="me">
       ${segHtml('st', [['fest', 'Fest'], ['vielleicht', 'Vielleicht'], ['kann_nicht', 'Kann nicht'], ['offen', 'Offen']], mine?.status || 'offen', 's4')}
-      <label class="check" id="togl"><input type="checkbox" name="together" ${mine?.together ? 'checked' : ''}><span>Gemeinsam mit der anderen Partei</span></label>
+      <label class="check" id="togl"><input type="checkbox" name="together" ${mine?.together ? 'checked' : ''}><span>Gemeinsam mit anderen Parteien</span></label>
       <div class="grid2"><label class="f"><span>Von</span><input name="from" type="date" value="${iso}" required></label><label class="f"><span>Bis</span><input name="to" type="date" value="${iso}" required></label></div>
       <label class="f"><span>Notiz (optional)</span><input name="note" value="${esc(mine?.note)}" placeholder="z. B. mit Übernachtung"></label>
       <div id="pv"></div>
@@ -726,9 +758,10 @@ function preview(el, from, to, status, together) {
   const sim = simulate(S.d.bookings, myId(), from, to, status, together);
   const days = statusRange(from, to, sim, S.d.members).filter((d) => d.state === 'conflict');
   if (!days.length) { el.innerHTML = ''; return; }
-  const other = me()?.party === 'A' ? 'B' : 'A';
+  const others = [...new Set(days.flatMap((d) => wishParties(d.entries, myParty())))];
+  const who2 = others.map(partyName).join(', ').replace(/, ([^,]*)$/, ' und $1');
   const lst = days.slice(0, 4).map((d) => `${parseDate(d.iso).getDate()}. ${MSHORT[parseDate(d.iso).getMonth()]}`).join(', ') + (days.length > 4 ? ` und ${days.length - 4} weitere` : '');
-  el.innerHTML = `<div class="note">${ic('message-circle')}<span>${esc(partyName(other))} hat an ${days.length === 1 ? 'diesem Tag' : 'diesen Tagen'} auch eingetragen: ${lst}. Dort wird eine Absprache angezeigt. Wollt ihr zusammen raus, „Gemeinsam mit der anderen Partei“ anhaken.</span></div>`;
+  el.innerHTML = `<div class="note">${ic('message-circle')}<span>${esc(who2)} ${others.length === 1 ? 'hat' : 'haben'} an ${days.length === 1 ? 'diesem Tag' : 'diesen Tagen'} auch eingetragen: ${lst}. Dort wird eine Absprache angezeigt. Wollt ihr zusammen raus, „Gemeinsam mit anderen Parteien“ anhaken.</span></div>`;
 }
 async function saveDays(form, from, to, status, together, note) {
   if (!from || !to) return toast('Bitte Zeitraum wählen');
@@ -764,7 +797,7 @@ function daysForm(_, preset = {}) {
     <div class="rsum" id="rsum"></div>
     <div id="pv"></div>
     <div style="margin-top:14px">${segHtml('st', [['fest', 'Fest'], ['vielleicht', 'Vielleicht'], ['kann_nicht', 'Kann nicht']], 'fest', 's3')}</div>
-    <label class="check" id="togl"><input type="checkbox" name="together"><span>Gemeinsam mit der anderen Partei</span></label>
+    <label class="check" id="togl"><input type="checkbox" name="together"><span>Gemeinsam mit anderen Parteien</span></label>
     <label class="f"><span>Notiz (optional)</span><input name="note" placeholder="z. B. Pfingsttörn, zwei Übernachtungen"></label>
     <div class="btns"><button class="btn" type="submit" id="save">Zeitraum wählen</button></div>
   </form>`;
@@ -775,13 +808,12 @@ function daysForm(_, preset = {}) {
       const first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
       const lead = (first.getDay() + 6) % 7;
       const days = statusRange(isoDate(first), isoDate(last), S.d.bookings, S.d.members);
-      const other = me()?.party === 'A' ? 'B' : 'A';
       $('#rc', b).innerHTML = `<div class="mnav" style="margin:0 0 6px"><button type="button" data-m="-1" aria-label="Vormonat">${ic('chevron-left')}</button><span class="m" style="font-size:17px">${MONTHS[m - 1]} ${y}</span><button type="button" data-m="1" aria-label="Nächster Monat">${ic('chevron-right')}</button></div>
         <div class="rcal">${WD.map((w) => `<div class="wdh">${w}</div>`).join('')}${'<div></div>'.repeat(lead)}${days.map((d) => {
           const inR = R.from && d.iso >= R.from && d.iso <= (R.to || R.from);
           const edge = d.iso === R.from || d.iso === R.to;
-          const otherWish = [...d.entries.values()].some((x) => member(x.user_id)?.party === other && (x.status === 'fest' || x.status === 'vielleicht'));
-          return `<button type="button" class="rday ${inR ? 'in' : ''} ${edge ? 'edge' : ''} ${holidayOn(d.iso) ? 'hol' : ''} ${d.iso < t ? 'past' : ''}" data-r="${d.iso}">${parseDate(d.iso).getDate()}${otherWish ? `<span class="mk ${other}"></span>` : ''}</button>`;
+          const otherWish = wishParties(d.entries, myParty())[0];
+          return `<button type="button" class="rday ${inR ? 'in' : ''} ${edge ? 'edge' : ''} ${holidayOn(d.iso) ? 'hol' : ''} ${d.iso < t ? 'past' : ''}" data-r="${d.iso}">${parseDate(d.iso).getDate()}${otherWish ? `<span class="mk ${partyCls(otherWish)}"></span>` : ''}</button>`;
         }).join('')}</div>`;
       $$('[data-m]', b).forEach((x) => (x.onclick = () => { R.month = monthKey(addMonths(parseDate(`${R.month}-01`), Number(x.dataset.m))); draw(); }));
       $$('[data-r]', b).forEach((x) => (x.onclick = () => {
@@ -1085,14 +1117,14 @@ function openEvent(e) {
   const rs = S.d.responses.filter((r) => r.event_id === e.id);
   const mine = rs.find((r) => r.user_id === myId());
   const past = e.date < today();
-  const byParty = ['A', 'B'].flatMap((p) => S.d.members.filter((m) => m.party === p));
+  const byParty = membersByParty();
   const catFor = { kranen: 'Kranen', transport: 'Transport', werft: 'Reparatur' }[e.type];
   openSheet(EV_TYPES[e.type]?.[0] || 'Termin', `
     <div class="card evhead" style="margin-bottom:14px"><div class="big">${ic(evIcon(e))}</div><div><div class="t">${esc(e.title)}</div><div class="d">${dLong(e.date)}${e.time ? ` · ${esc(e.time)} Uhr` : ''}</div></div></div>
     ${e.note ? `<p style="margin:0 4px 14px;white-space:pre-wrap;color:var(--text-2)">${esc(e.note)}</p>` : ''}
     <h4 class="flabel" style="margin:4px 2px 8px">Wer kommt?</h4>
     <div class="list">${byParty.map((m) => { const r = rs.find((x) => x.user_id === m.user_id); const [l, k] = r ? ANSWERS[r.answer] : ['Noch offen', 'grey'];
-      return `<div class="row"><div class="ic ${m.party}">${partyShort(m.party)}</div><div class="main"><div class="t">${esc(who(m.user_id))}</div><div class="d">${esc(partyName(m.party))}</div></div><span class="pill ${k}">${l}</span></div>`; }).join('')}</div>
+      return `<div class="row"><div class="ic ${partyCls(m.party)}">${esc(partyShort(m.party))}</div><div class="main"><div class="t">${esc(who(m.user_id))}</div><div class="d">${esc(partyName(m.party))}</div></div><span class="pill ${k}">${l}</span></div>`; }).join('')}</div>
     <h4 class="flabel" style="margin:18px 2px 8px">Meine Antwort</h4>
     ${segHtml('ans', [['ja', past ? 'War da' : 'Komme'], ['vielleicht', 'Vielleicht'], ['nein', past ? 'War nicht da' : 'Komme nicht']], mine?.answer, 's3')}
     <div class="btns">
@@ -1357,8 +1389,9 @@ function viewSettings(v) {
       <button class="row" id="editsale"><div class="ic">${ic('sailboat')}</div><div class="main"><div class="t">Verkauf</div><div class="d">${b.sale_date ? `${dDate(b.sale_date)} für ${eur(b.sale_price, 0)}` : 'noch nicht verkauft'}</div></div>${chev()}</button>
     </div></section>
     <section><h2>Nutzer und Parteien</h2><div class="list">
-      ${['A', 'B'].map((p) => `<button class="row" data-party="${p}"><div class="ic ${p}">${partyShort(p)}</div><div class="main"><div class="t">${esc(partyName(p))}</div><div class="d wrap">${S.d.members.filter((m) => m.party === p).map((m) => esc(who(m.user_id)) + (m.user_id === myId() ? ' (du)' : '')).join(', ') || 'noch niemand'}</div></div>${chev()}</button>`).join('')}
-      <button class="row" id="editme"><div class="ic">${ic('user')}</div><div class="main"><div class="t">Mein Name und meine Partei</div><div class="d">${esc(mine?.display_name || '–')} · ${esc(partyName(mine?.party || 'A'))}</div></div>${chev()}</button>
+      ${parties().map((p) => `<button class="row" data-party="${p.id}"><div class="ic ${partyCls(p.id)}">${esc(partyShort(p.id))}</div><div class="main"><div class="t">${esc(p.name)}</div><div class="d wrap">${membersOf(p.id).map((m) => esc(who(m.user_id)) + (m.user_id === myId() ? ' (du)' : '')).join(', ') || 'noch niemand'}</div></div>${chev()}</button>`).join('')}
+      <button class="row" id="addparty"><div class="ic">${ic('plus')}</div><div class="main"><div class="t" style="color:var(--accent)">Partei anlegen</div></div></button>
+      <button class="row" id="editme"><div class="ic">${ic('user')}</div><div class="main"><div class="t">Mein Name und meine Partei</div><div class="d">${esc(mine?.display_name || '–')} · ${esc(partyName(mine?.party))}</div></div>${chev()}</button>
     </div>
     <div class="card" style="margin-top:10px" id="inv">${inviteBox(b)}</div></section>
     <section><h2>Kosten</h2><div class="list">
@@ -1380,7 +1413,8 @@ function viewSettings(v) {
     ${isCreator ? '<div class="btns"><button class="btn danger" id="delboat">Boot komplett löschen</button></div>' : '<div class="btns"><button class="btn danger" id="leave">Boot verlassen</button></div>'}</section>`;
   $('#editboat', v).onclick = $('#editbuy', v).onclick = $('#editdims', v).onclick = openBoatEdit;
   $('#editsale', v).onclick = openSale;
-  $$('[data-party]', v).forEach((x) => (x.onclick = openParties));
+  $$('[data-party]', v).forEach((x) => (x.onclick = () => openParty(partyById(x.dataset.party))));
+  $('#addparty', v).onclick = () => openParty();
   $('#editme', v).onclick = openMe;
   const rebind = () => { $('#inv', v).innerHTML = inviteBox(boat()); bindInviteBox($('#inv', v), boat(), rebind); };
   bindInviteBox($('#inv', v), b, rebind);
@@ -1444,30 +1478,41 @@ function openSale() {
     $('#undo', x)?.addEventListener('click', () => submitWith(form, () => q(sb.from('boats').update({ sale_date: null, sale_price: null }).eq('id', b.id))));
   });
 }
-function openParties() {
-  const b = boat();
-  openSheet('Parteien', `<form id="pt">
-    <label class="f"><span>Partei A</span><input name="a" value="${esc(b.party_a)}" required></label>
-    <label class="f"><span>Partei B</span><input name="b" value="${esc(b.party_b)}" required></label>
-    <p class="small muted">Im Kalender stehen die Anfangsbuchstaben, wenn sie sich unterscheiden, sonst A und B. Wer zu welcher Partei gehört, legt jede Person für sich fest.</p>
-    <div class="btns"><button class="btn" type="submit">Speichern</button></div>
+function openParty(p) {
+  const n = p ? membersOf(p.id).length : 0;
+  openSheet(p ? 'Partei' : 'Neue Partei', `<form id="pt">
+    <label class="f"><span>Name</span><input name="name" value="${esc(p?.name)}" placeholder="z. B. Familie Weber" required></label>
+    <div class="f"><span class="flabel">Farbe im Kalender</span><div class="iconpick colorpick">${Array.from({ length: PARTY_COLORS }, (_, c) => `<label><input type="radio" name="color" value="${c}" ${c === (p ? p.color % PARTY_COLORS : nextPartyColor()) ? 'checked' : ''}><span class="sw p${c}"></span></label>`).join('')}</div></div>
+    ${p ? `<p class="small muted">${n ? `Mitglieder: ${membersOf(p.id).map((m) => esc(who(m.user_id))).join(', ')}. Wer zu welcher Partei gehört, legt jede Person unter „Mein Name und meine Partei“ selbst fest.` : 'Noch niemand gehört zu dieser Partei.'}</p>` : '<p class="small muted">Danach kann jede Person unter „Mein Name und meine Partei“ in die neue Partei wechseln. Neue Mitglieder wählen sie beim Beitreten.</p>'}
+    <div class="btns"><button class="btn" type="submit">Speichern</button>${p ? '<button type="button" class="btn danger" id="del">Partei löschen</button>' : ''}</div>
   </form>`, (x) => {
     const form = $('#pt', x);
-    form.onsubmit = (ev) => { ev.preventDefault(); submitWith(form, () => q(sb.from('boats').update({ party_a: form.a.value.trim(), party_b: form.b.value.trim() }).eq('id', b.id))); };
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      const name = form.name.value.trim();
+      if (parties().some((o) => o.id !== p?.id && o.name.trim().toLowerCase() === name.toLowerCase())) return toast('Diese Partei gibt es schon');
+      const row = { name, color: Number(form.color.value) };
+      const sort = Math.max(0, ...parties().map((o) => o.sort)) + 10;
+      submitWith(form, () => (p ? q(sb.from('parties').update(row).eq('id', p.id)) : q(sb.from('parties').insert({ ...row, sort, boat_id: S.boatId }))));
+    };
+    $('#del', x)?.addEventListener('click', () => {
+      if (n) return toast('Es gehören noch Personen dazu. Sie müssen zuerst die Partei wechseln.', 4000);
+      if (confirm(`Partei „${p.name}“ löschen?`)) submitWith(form, () => q(sb.from('parties').delete().eq('id', p.id)));
+    });
   });
 }
 function openMe() {
   const mine = me();
-  let party = mine?.party || 'A';
+  let party = mine?.party || parties()[0]?.id;
   openSheet('Mein Name und meine Partei', `<form id="mf">
     <label class="f"><span>Name in der App</span><input name="name" value="${esc(mine?.display_name)}" required></label>
-    <div class="f"><span class="flabel">Partei</span>${segHtml('party', [['A', esc(partyName('A'))], ['B', esc(partyName('B'))]], party)}</div>
+    <div class="f"><span class="flabel">Partei</span><div class="chips wrapchips">${parties().map((p) => `<button type="button" class="chip ${p.id === party ? 'on' : ''}" data-mp="${p.id}">${esc(p.name)}</button>`).join('')}</div></div>
     <p class="small muted">Deine Kalendereinträge bleiben erhalten und zählen danach für die neue Partei.</p>
     <div class="btns"><button class="btn" type="submit">Speichern</button></div>
   </form>`, (x) => {
     const form = $('#mf', x);
-    bindSeg(x, 'party', (p) => { party = p; $$('[data-party]', x).forEach((y) => y.classList.toggle('on', y.dataset.party === p)); });
-    form.onsubmit = (ev) => { ev.preventDefault(); submitWith(form, () => q(sb.from('boat_members').update({ display_name: form.name.value.trim(), party }).eq('boat_id', S.boatId).eq('user_id', myId()))); };
+    $$('[data-mp]', x).forEach((y) => (y.onclick = () => { party = y.dataset.mp; $$('[data-mp]', x).forEach((z) => z.classList.toggle('on', z === y)); }));
+    form.onsubmit = (ev) => { ev.preventDefault(); submitWith(form, () => q(sb.from('boat_members').update({ display_name: form.name.value.trim(), party_id: party }).eq('boat_id', S.boatId).eq('user_id', myId()))); };
   });
 }
 function openCategory(k) {

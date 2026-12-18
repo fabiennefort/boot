@@ -73,38 +73,47 @@ export function entriesOn(iso, bookings) {
 }
 
 /**
- * Status eines Tages:
+ * Status eines Tages bei beliebig vielen Parteien.
+ * Mitglieder: { user_id, party } – party ist die ID der Partei.
  *  open      – nichts eindeutig
- *  A / B     – Wünsche nur aus dieser Partei (belegt)
- *  both      – Wünsche aus beiden Parteien, eine Seite will ausdrücklich gemeinsam
- *  conflict  – Wünsche aus beiden Parteien → Absprache nötig
- *  freeA/freeB – keine Wünsche, die andere Partei kann nicht → frei für A bzw. B
- *  none      – keine Wünsche, beide Parteien können nicht
+ *  party     – Wünsche nur aus einer Partei (belegt); party = diese Partei
+ *  shared    – Wünsche aus mehreren Parteien, abgesprochen: höchstens eine Partei
+ *              hat Wünsche, die nicht als „gemeinsam“ markiert sind
+ *  conflict  – Wünsche aus mehreren Parteien → Absprache nötig
+ *  free      – keine Wünsche, alle anderen Parteien können nicht → frei für party
+ *  none      – keine Wünsche, alle Parteien können nicht
+ * parties: Parteien mit Wünschen an diesem Tag (in Reihenfolge der Mitgliederliste)
  */
 export function dayStatus(iso, bookings, members) {
   const byUser = entriesOn(iso, bookings);
-  const party = (uid) => members.find((m) => m.user_id === uid)?.party;
-  const P = { A: { wish: [], cant: 0, n: 0 }, B: { wish: [], cant: 0, n: 0 } };
-  for (const m of members) if (P[m.party]) P[m.party].n += 1;
+  const P = new Map();
+  for (const m of members) {
+    if (m.party == null) continue;
+    if (!P.has(m.party)) P.set(m.party, { id: m.party, wish: [], cant: 0, n: 0 });
+    P.get(m.party).n += 1;
+  }
+  const partyOf = (uid) => P.get(members.find((m) => m.user_id === uid)?.party);
   for (const [uid, b] of byUser) {
-    const p = P[party(uid)];
+    const p = partyOf(uid);
     if (!p) continue;
     if (WISH(b.status)) p.wish.push(b);
     else if (b.status === 'kann_nicht') p.cant += 1;
   }
+  const all = [...P.values()];
+  const wishing = all.filter((p) => p.wish.length);
   const cantAll = (x) => x.n > 0 && x.cant === x.n;
-  const a = P.A.wish.length > 0, bb = P.B.wish.length > 0;
-  let state = 'open';
-  if (a && bb) {
-    const together = (list) => list.length > 0 && list.every((x) => x.together);
-    state = together(P.A.wish) || together(P.B.wish) ? 'both' : 'conflict';
-  } else if (a) state = 'A';
-  else if (bb) state = 'B';
-  else if (cantAll(P.A) && cantAll(P.B)) state = 'none';
-  else if (cantAll(P.B)) state = 'freeA';
-  else if (cantAll(P.A)) state = 'freeB';
-  const soft = state === 'conflict' && [...P.A.wish, ...P.B.wish].some((x) => x.status === 'vielleicht');
-  return { state, soft, entries: byUser };
+  let state = 'open', party = null;
+  if (wishing.length >= 2) {
+    const notTogether = wishing.filter((p) => !p.wish.every((x) => x.together));
+    state = notTogether.length <= 1 ? 'shared' : 'conflict';
+  } else if (wishing.length === 1) { state = 'party'; party = wishing[0].id; }
+  else if (all.length && all.every(cantAll)) state = 'none';
+  else {
+    const able = all.filter((p) => !cantAll(p));
+    if (able.length === 1 && all.length > 1) { state = 'free'; party = able[0].id; }
+  }
+  const soft = state === 'conflict' && wishing.some((p) => p.wish.some((x) => x.status === 'vielleicht'));
+  return { state, party, parties: wishing.map((p) => p.id), soft, entries: byUser };
 }
 
 /** Status für alle Tage von–bis (inklusive). */

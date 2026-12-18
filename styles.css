@@ -559,3 +559,27 @@ textarea { min-height: 84px; padding: 12px 13px; resize: vertical; line-height: 
 .comment { padding: 10px 14px; border-top: 1px solid var(--line); font-size: 14px; }
 .comment:first-child { border-top: 0; }
 .comment .who { font-size: 12px; color: var(--muted); }
+
+/* =====================================================================
+   Beliebig viele Parteien: sechs Kalenderfarben (p0–p5)
+   Kennung immer auch als Buchstabe, Farbe nie allein
+   ===================================================================== */
+:root {
+  --p0: var(--fix); --p1: var(--var); --p2: #7b55c7; --p3: #c23d7a; --p4: #2a8aa8; --p5: #7d6a0f;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="graphit"]) { --p2: #a98be8; --p3: #ec7fae; --p4: #5bbcd8; --p5: #c9b24a; } }
+[data-theme="graphit"] { --p2: #a98be8; --p3: #ec7fae; --p4: #5bbcd8; --p5: #c9b24a; }
+.p0 { --pc: var(--p0); } .p1 { --pc: var(--p1); } .p2 { --pc: var(--p2); }
+.p3 { --pc: var(--p3); } .p4 { --pc: var(--p4); } .p5 { --pc: var(--p5); }
+.stt.p0, .stt.p1, .stt.p2, .stt.p3, .stt.p4, .stt.p5,
+.row .ic.p0, .row .ic.p1, .row .ic.p2, .row .ic.p3, .row .ic.p4, .row .ic.p5 {
+  background: color-mix(in srgb, var(--pc) 18%, var(--card)); color: var(--pc);
+}
+.row .ic.p0, .row .ic.p1, .row .ic.p2, .row .ic.p3, .row .ic.p4, .row .ic.p5 { font-weight: 700; font-size: 13px; }
+.rday .mk.p0, .rday .mk.p1, .rday .mk.p2, .rday .mk.p3, .rday .mk.p4, .rday .mk.p5 { background: var(--pc); }
+.rday.edge .mk { background: var(--accent-ink); }
+.colorpick { grid-template-columns: repeat(6, 1fr); }
+.colorpick .sw { width: 22px; height: 22px; border-radius: 50%; background: var(--pc); display: block; }
+.wrapchips { flex-wrap: wrap; overflow: visible; }
+.prow { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.prow .pdel { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: grid; place-items: center; }

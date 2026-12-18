@@ -38,6 +38,18 @@ create table if not exists public.boat_members (
   primary key (boat_id, user_id)
 );
 
+-- Parteien: beliebig viele je Boot. Nutzer derselben Partei gelten im Kalender als gemeinsam an Bord.
+create table if not exists public.parties (
+  id         uuid primary key default gen_random_uuid(),
+  boat_id    uuid not null references public.boats(id) on delete cascade,
+  name       text not null,
+  color      integer not null default 0,   -- Farbe 0–5 im Kalender
+  sort       integer not null default 100,
+  created_at timestamptz not null default now()
+);
+-- Partei eines Nutzers (ersetzt die frühere Spalte party mit A/B)
+alter table public.boat_members add column if not exists party_id uuid references public.parties(id);
+
 create table if not exists public.categories (
   id         uuid primary key default gen_random_uuid(),
   boat_id    uuid not null references public.boats(id) on delete cascade,
@@ -157,6 +169,20 @@ create table if not exists public.defect_photos (
 );
 
 create index if not exists boat_members_user_idx on public.boat_members(user_id);
+create index if not exists boat_members_party_idx on public.boat_members(party_id);
+create index if not exists parties_boat_idx      on public.parties(boat_id);
+
+-- Übernahme aus der Fassung mit genau zwei Parteien (A/B). Läuft nur für Boote ohne Parteien.
+insert into public.parties (boat_id, name, color, sort)
+select b.id, x.name, x.color, x.sort
+  from public.boats b
+  cross join lateral (values (b.party_a, 0, 10), (b.party_b, 1, 20)) as x(name, color, sort)
+ where not exists (select 1 from public.parties p where p.boat_id = b.id);
+update public.boat_members m
+   set party_id = p.id
+  from public.parties p
+ where m.party_id is null and p.boat_id = m.boat_id
+   and p.sort = case m.party when 'B' then 20 else 10 end;
 create index if not exists categories_boat_idx   on public.categories(boat_id);
 create index if not exists expenses_boat_idx     on public.expenses(boat_id, date);
 create index if not exists contracts_boat_idx    on public.contracts(boat_id);
@@ -181,23 +207,33 @@ $$;
 -- ---------------------------------------------------------------------
 --  Boot anlegen (mit Mitgliedschaft und Standardkategorien)
 -- ---------------------------------------------------------------------
+drop function if exists public.create_boat(text,date,numeric,text,text,text,text);
 create or replace function public.create_boat(
   p_name text, p_purchase_date date, p_purchase_price numeric,
-  p_party_a text, p_party_b text, p_my_name text, p_my_party text
+  p_parties text[], p_my_name text, p_my_party integer
 ) returns uuid
 language plpgsql security definer set search_path = public
 as $$
-declare v_id uuid;
+declare v_id uuid; v_party uuid; v_names text[]; i integer;
 begin
   if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
-  if coalesce(p_my_party, 'A') not in ('A','B') then raise exception 'Partei ungültig'; end if;
-  insert into boats (name, purchase_date, purchase_price, party_a, party_b, created_by)
-  values (p_name, coalesce(p_purchase_date, current_date), coalesce(p_purchase_price, 0),
-          coalesce(nullif(trim(p_party_a), ''), 'Partei A'), coalesce(nullif(trim(p_party_b), ''), 'Partei B'), auth.uid())
+  select coalesce(array_agg(trim(x) order by ord), '{}') into v_names
+    from unnest(p_parties) with ordinality as t(x, ord) where trim(x) <> '';
+  if cardinality(v_names) = 0 then raise exception 'Bitte mindestens eine Partei angeben'; end if;
+  if p_my_party is null or p_my_party < 0 or p_my_party >= cardinality(v_names) then raise exception 'Partei ungültig'; end if;
+
+  insert into boats (name, purchase_date, purchase_price, created_by)
+  values (p_name, coalesce(p_purchase_date, current_date), coalesce(p_purchase_price, 0), auth.uid())
   returning id into v_id;
 
-  insert into boat_members (boat_id, user_id, email, display_name, party)
-  values (v_id, auth.uid(), auth.jwt() ->> 'email', coalesce(trim(p_my_name), ''), coalesce(p_my_party, 'A'));
+  for i in 1 .. cardinality(v_names) loop
+    insert into parties (boat_id, name, color, sort) values (v_id, v_names[i], (i - 1) % 6, i * 10)
+    returning id into v_party;
+    if i - 1 = p_my_party then
+      insert into boat_members (boat_id, user_id, email, display_name, party_id)
+      values (v_id, auth.uid(), auth.jwt() ->> 'email', coalesce(trim(p_my_name), ''), v_party);
+    end if;
+  end loop;
 
   insert into categories (boat_id, name, icon, sort) values
     (v_id, 'Versicherung',      'shield',          10),
@@ -218,31 +254,43 @@ $$;
 -- ---------------------------------------------------------------------
 --  Einladung: Code 24 Stunden gültig, nur einmal verwendbar
 -- ---------------------------------------------------------------------
+drop function if exists public.peek_invite(text);
 create or replace function public.peek_invite(p_code text)
-returns table (name text, party_a text, party_b text)
+returns table (name text, parties json)
 language sql stable security definer set search_path = public
 as $$
-  select b.name, b.party_a, b.party_b from boats b
+  select b.name,
+         coalesce((select json_agg(json_build_object('id', p.id, 'name', p.name) order by p.sort, p.created_at)
+                     from parties p where p.boat_id = b.id), '[]'::json)
+    from boats b
    where auth.uid() is not null and b.invite_code = upper(trim(p_code)) and b.invite_expires_at > now();
 $$;
 
-create or replace function public.join_boat(p_code text, p_name text, p_party text)
+-- Beitreten: entweder einer bestehenden Partei (p_party) oder eine neue anlegen (p_new_party)
+drop function if exists public.join_boat(text,text,text);
+create or replace function public.join_boat(p_code text, p_name text, p_party uuid, p_new_party text)
 returns uuid
 language plpgsql security definer set search_path = public
 as $$
-declare v_id uuid;
+declare v_id uuid; v_party uuid; v_n integer; v_sort integer;
 begin
   if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
-  if p_party not in ('A','B') then raise exception 'Partei ungültig'; end if;
   select id into v_id from boats
    where invite_code = upper(trim(p_code)) and invite_expires_at > now()
    for update;
   if v_id is null then raise exception 'Code ungültig oder abgelaufen'; end if;
-  if not exists (select 1 from boat_members where boat_id = v_id and user_id = auth.uid()) then
-    insert into boat_members (boat_id, user_id, email, display_name, party)
-    values (v_id, auth.uid(), auth.jwt() ->> 'email', coalesce(trim(p_name), ''), p_party);
-    update boats set invite_code = null, invite_expires_at = null where id = v_id;
+  if exists (select 1 from boat_members where boat_id = v_id and user_id = auth.uid()) then return v_id; end if;
+  if nullif(trim(p_new_party), '') is not null then
+    select count(*), coalesce(max(sort), 0) + 10 into v_n, v_sort from parties where boat_id = v_id;
+    insert into parties (boat_id, name, color, sort)
+    values (v_id, trim(p_new_party), v_n % 6, v_sort) returning id into v_party;
+  else
+    select id into v_party from parties where id = p_party and boat_id = v_id;
+    if v_party is null then raise exception 'Partei ungültig'; end if;
   end if;
+  insert into boat_members (boat_id, user_id, email, display_name, party_id)
+  values (v_id, auth.uid(), auth.jwt() ->> 'email', coalesce(trim(p_name), ''), v_party);
+  update boats set invite_code = null, invite_expires_at = null where id = v_id;
   return v_id;
 end;
 $$;
@@ -311,15 +359,15 @@ returns text
 language sql stable
 as $$ select 'ok'::text $$;
 
-revoke all on function public.create_boat(text,date,numeric,text,text,text,text) from public, anon;
+revoke all on function public.create_boat(text,date,numeric,text[],text,integer) from public, anon;
 revoke all on function public.peek_invite(text)                  from public, anon;
-revoke all on function public.join_boat(text,text,text)          from public, anon;
+revoke all on function public.join_boat(text,text,uuid,text)     from public, anon;
 revoke all on function public.new_invite_code(uuid)              from public, anon;
 revoke all on function public.cancel_invite(uuid)                from public, anon;
 revoke all on function public.set_days(uuid,date,date,text,boolean,text) from public, anon;
-grant execute on function public.create_boat(text,date,numeric,text,text,text,text) to authenticated;
+grant execute on function public.create_boat(text,date,numeric,text[],text,integer) to authenticated;
 grant execute on function public.peek_invite(text)               to authenticated;
-grant execute on function public.join_boat(text,text,text)       to authenticated;
+grant execute on function public.join_boat(text,text,uuid,text)  to authenticated;
 grant execute on function public.new_invite_code(uuid)           to authenticated;
 grant execute on function public.cancel_invite(uuid)             to authenticated;
 grant execute on function public.set_days(uuid,date,date,text,boolean,text) to authenticated;
@@ -331,6 +379,7 @@ grant execute on function public.keepalive()                     to anon, authen
 -- ---------------------------------------------------------------------
 alter table public.boats           enable row level security;
 alter table public.boat_members    enable row level security;
+alter table public.parties         enable row level security;
 alter table public.categories      enable row level security;
 alter table public.expenses        enable row level security;
 alter table public.contracts       enable row level security;
@@ -353,14 +402,15 @@ drop policy if exists members_select on public.boat_members;
 drop policy if exists members_update on public.boat_members;
 drop policy if exists members_delete on public.boat_members;
 create policy members_select on public.boat_members for select to authenticated using (public.is_member(boat_id));
-create policy members_update on public.boat_members for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy members_update on public.boat_members for update to authenticated using (user_id = auth.uid())
+  with check (user_id = auth.uid() and (party_id is null or exists (select 1 from public.parties p where p.id = party_id and p.boat_id = boat_members.boat_id)));
 create policy members_delete on public.boat_members for delete to authenticated using (user_id = auth.uid());
 
 -- Gemeinsame Daten: alle Mitglieder dürfen lesen und schreiben
 do $$
 declare t text;
 begin
-  foreach t in array array['categories','expenses','contracts','events','deadlines','defects','defect_photos'] loop
+  foreach t in array array['parties','categories','expenses','contracts','events','deadlines','defects','defect_photos'] loop
     execute format('drop policy if exists %I on public.%I', t || '_all', t);
     execute format('create policy %I on public.%I for all to authenticated
                       using (public.is_member(boat_id)) with check (public.is_member(boat_id))', t || '_all', t);
@@ -385,7 +435,7 @@ create policy responses_write on public.event_responses for all to authenticated
   using (user_id = auth.uid() and public.is_member(boat_id)) with check (user_id = auth.uid() and public.is_member(boat_id));
 
 grant select, insert, update, delete on
-  public.categories, public.expenses, public.contracts, public.events, public.deadlines,
+  public.parties, public.categories, public.expenses, public.contracts, public.events, public.deadlines,
   public.defects, public.defect_photos, public.event_responses
 to authenticated;
 grant select, delete on public.boats, public.boat_members to authenticated;
@@ -397,7 +447,7 @@ revoke update on public.boats from authenticated;
 grant update (name, purchase_date, purchase_price, length_m, width_m, draft_m, weight_kg, sale_date, sale_price, party_a, party_b)
   on public.boats to authenticated;
 revoke update on public.boat_members from authenticated;
-grant update (display_name, party) on public.boat_members to authenticated;
+grant update (display_name, party_id) on public.boat_members to authenticated;
 
 -- ---------------------------------------------------------------------
 --  Datei-Speicher (privat) für Belege und Mängel-Fotos
